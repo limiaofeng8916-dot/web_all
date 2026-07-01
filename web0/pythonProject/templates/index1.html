@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>AGV 调试控制台</title>
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; margin: 0; background: #f4f7f6; height: 100vh; display: flex; flex-direction: column; }
+
+        /* 初始欢迎界面样式 */
+        #welcome-screen {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: linear-gradient(135deg, #e0eafc 0%, #cfdef3 100%);
+            display: flex; flex-direction: column; justify-content: center; align-items: center;
+            z-index: 1000;
+        }
+        #welcome-screen h1 { font-size: 3rem; color: #333; margin-bottom: 40px; text-shadow: 2px 2px 4px rgba(0,0,0,0.1); }
+        .mode-btn {
+            font-size: 24px; padding: 20px 50px; margin: 15px; border-radius: 12px; cursor: pointer;
+            background: #007bff; color: white; border: none; box-shadow: 0 4px 15px rgba(0,123,255,0.3);
+            transition: 0.3s; width: 300px; font-weight: bold;
+        }
+        .mode-btn:hover { background: #0056b3; transform: translateY(-3px); box-shadow: 0 6px 20px rgba(0,123,255,0.4); }
+        .mode-btn-auto { background: #28a745; box-shadow: 0 4px 15px rgba(40,167,69,0.3); }
+        .mode-btn-auto:hover { background: #1e7e34; box-shadow: 0 6px 20px rgba(40,167,69,0.4); }
+
+        /* 主应用界面样式 */
+        #app-content { display: none; flex: 1; padding: 20px; flex-direction: column; }
+        .header { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #ddd; padding-bottom: 10px; margin-bottom: 20px; }
+        .header h1 { margin: 0; color: #333; }
+        .back-btn { background: #6c757d; padding: 10px 20px; color: white; border: none; border-radius: 6px; cursor: pointer; font-size: 16px; }
+        .back-btn:hover { background: #5a6268; }
+
+        .container { display: flex; gap: 20px; flex-wrap: wrap; flex: 1; }
+        .card { background: white; padding: 20px; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); flex: 1; min-width: 300px; display: flex; flex-direction: column; }
+        h2 { margin-top: 0; color: #333; border-bottom: 2px solid #eee; padding-bottom: 10px; }
+
+        /* 按钮与输入框 */
+        button { padding: 8px 12px; border: none; border-radius: 4px; cursor: pointer; background: #007bff; color: white; margin: 5px; transition: 0.2s; }
+        button:hover { background: #0056b3; }
+        .btn-danger { background: #dc3545; }
+        .btn-danger:hover { background: #c82333; }
+        .btn-success { background: #28a745; }
+        .btn-success:hover { background: #218838; }
+
+        .code-input-group { background: #e9ecef; padding: 20px; border-radius: 8px; margin-bottom: 20px; text-align: center; border: 1px solid #ced4da; }
+        .code-input-group input { padding: 10px; font-size: 18px; width: 80px; text-align: center; border: 1px solid #ccc; border-radius: 4px; margin: 0 10px; }
+        .code-input-group label { font-size: 16px; font-weight: bold; color: #495057; }
+
+        /* 左侧列表与状态面板 */
+        #client-list { margin-top: 15px; max-height: 200px; overflow-y: auto; }
+        .client-item { padding: 10px; border: 1px solid #ddd; margin-bottom: 8px; border-radius: 6px; display: flex; justify-content: space-between; align-items: center; background: #fafafa; cursor: pointer;}
+        .client-item:hover { background: #f0f8ff; border-color: #007bff; }
+        .status-panel { margin-top: auto; background: #f8f9fa; padding: 15px; border-radius: 6px; border: 1px solid #e9ecef; }
+        .status-row { display: flex; justify-content: space-between; margin-bottom: 10px; font-size: 15px; }
+        .status-label { font-weight: bold; color: #555; }
+        .status-badge { padding: 4px 10px; border-radius: 12px; font-size: 0.85em; font-weight: bold; }
+        .badge-online { background-color: #d4edda; color: #155724; }
+        .badge-offline { background-color: #f8d7da; color: #721c24; }
+        .badge-unknown { background-color: #e2e3e5; color: #383d41; }
+
+        /* 日志框 */
+        .log-box { background: #2b2b2b; color: #4af626; padding: 10px; border-radius: 6px; height: 200px; overflow-y: auto; font-family: 'Courier New', Courier, monospace; font-size: 13px; margin-top: auto;}
+    </style>
+</head>
+<body>
+
+    <!-- 1. 初始欢迎选择界面 -->
+    <div id="welcome-screen">
+        <h1>请选择 AGV 运行模式</h1>
+        <button class="mode-btn" onclick="enterMode('manual')">⚙️ 手动模式 (Manual)</button>
+        <button class="mode-btn mode-btn-auto" onclick="enterMode('auto')">🤖 自动模式 (Auto)</button>
+    </div>
+
+    <!-- 2. 主控制界面 (默认隐藏) -->
+    <div id="app-content">
+        <div class="header">
+            <h1>AGV 控制台 - <span id="mode-title" style="color: #007bff;">未选择</span></h1>
+            <button class="back-btn" onclick="goHome()">⬅ 返回主页</button>
+        </div>
+
+        <div class="container">
+            <!-- 左侧：共享的设备列表与状态显示 -->
+            <div class="card" style="flex: 0.8;">
+                <h2>设备列表</h2>
+                <button onclick="fetchClients()">↻ 刷新设备列表</button>
+                <div id="client-list">
+                    <p style="color: gray; font-size: 14px;">请点击刷新获取当前连接的小车...</p>
+                </div>
+
+                <div class="status-panel">
+                    <h3 style="margin-top: 0; font-size: 16px; color: #007bff;">实时状态监控</h3>
+                    <div class="status-row">
+                        <span class="status-label">当前选中设备:</span>
+                        <span id="status-id" style="color: #666;">未选择</span>
+                    </div>
+                    <div class="status-row">
+                        <span class="status-label">设备 IP:</span>
+                        <span id="status-ip" style="font-family: monospace;">--.---.---.---</span>
+                    </div>
+                    <div class="status-row">
+                        <span class="status-label">通信状态:</span>
+                        <span id="status-online" class="status-badge badge-unknown">未知</span>
+                    </div>
+                    <div class="status-row">
+                        <span class="status-label">电池电量:</span>
+                        <span id="status-power" style="font-weight: bold; color: #28a745;">-- %</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 右侧：运动控制面板与日志 -->
+            <div class="card" style="flex: 1.2;">
+
+                <!-- 手动模式专属面板 -->
+                <div id="manual-controls" style="display: none;">
+                    <h2>⚙️ 手动运动控制</h2>
+
+                    <!-- 新增：按照二维码(码位)移动输入框 -->
+                    <div class="code-input-group">
+                        <label for="qr-count">移动码位数:</label>
+                        <input type="number" id="qr-count" value="1" min="1" max="255">
+                        <button onclick="sendCommand('forward_code')" style="padding: 10px 20px; font-size: 16px;">↑ 前进 N 个码</button>
+                        <button onclick="sendCommand('backward_code')" style="padding: 10px 20px; font-size: 16px;">↓ 后退 N 个码</button>
+                    </div>
+
+                    <!-- 基础脉冲移动 (保留原有) -->
+                    <div style="text-align: center; margin-bottom: 20px; background: #f8f9fa; padding: 15px; border-radius: 8px;">
+                        <button onclick="sendCommand('forward_pulse')">↑ 脉冲前进</button><br>
+                        <button onclick="sendCommand('spin_left')">↺ 原地左旋</button>
+                        <button onclick="sendCommand('stop')" class="btn-danger" style="padding: 10px 30px; font-weight: bold;">■ 紧急停止</button>
+                        <button onclick="sendCommand('spin_right')">↻ 原地右旋</button><br>
+                        <button onclick="sendCommand('backward_pulse')">↓ 脉冲后退</button>
+                    </div>
+
+                    <div style="text-align: center;">
+                        <button onclick="sendCommand('reset')" style="background: #ffc107; color: #333;">⟲ 系统复位</button>
+                    </div>
+                </div>
+
+                <!-- 自动模式专属面板 -->
+                <div id="auto-controls" style="display: none; text-align: center; padding-top: 20px;">
+                    <h2>🤖 自动运行控制</h2>
+                    <p style="color: #666; margin-bottom: 30px;">进入自动模式后，小车将按照预设轨迹和任务自动寻迹派送疫苗。</p>
+                    <button onclick="sendCommand('auto_start')" class="btn-success" style="padding: 20px 50px; font-size: 24px; border-radius: 10px; margin-right: 20px;">▶ 开始自动运行</button>
+                    <button onclick="sendCommand('stop')" class="btn-danger" style="padding: 20px 50px; font-size: 24px; border-radius: 10px;">■ 停止运行</button>
+                </div>
+
+                <h2 style="margin-top: 30px;">操作日志</h2>
+                <div id="sys-log" class="log-box"></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let currentClient = null;
+        let allClientsMap = {};
+
+        // 1. 界面路由与模式切换逻辑
+        function enterMode(mode) {
+            document.getElementById('welcome-screen').style.display = 'none';
+            document.getElementById('app-content').style.display = 'flex';
+
+            if (mode === 'manual') {
+                document.getElementById('mode-title').innerText = '手动模式';
+                document.getElementById('mode-title').style.color = '#007bff';
+                document.getElementById('manual-controls').style.display = 'block';
+                document.getElementById('auto-controls').style.display = 'none';
+                addLog("========== 切换至 手动控制模式 ==========");
+            } else if (mode === 'auto') {
+                document.getElementById('mode-title').innerText = '自动模式';
+                document.getElementById('mode-title').style.color = '#28a745';
+                document.getElementById('manual-controls').style.display = 'none';
+                document.getElementById('auto-controls').style.display = 'block';
+                addLog("========== 切换至 自动运行模式 ==========");
+            }
+            fetchClients(); // 进入界面顺便刷新一下列表
+        }
+
+        function goHome() {
+            document.getElementById('welcome-screen').style.display = 'flex';
+            document.getElementById('app-content').style.display = 'none';
+        }
+
+        function addLog(msg) {
+            const logBox = document.getElementById('sys-log');
+            const time = new Date().toLocaleTimeString();
+            logBox.innerHTML += `[${time}] ${msg}<br>`;
+            logBox.scrollTop = logBox.scrollHeight;
+        }
+
+        // 2. 数据获取与渲染
+        function fetchClients() {
+            fetch('/api/get_clients')
+                .then(response => response.json())
+                .then(data => {
+                    const listDiv = document.getElementById('client-list');
+                    listDiv.innerHTML = '';
+                    if (data.get_clients) {
+                        allClientsMap = data.get_clients;
+                        let count = 0;
+                        for (let key in allClientsMap) {
+                            count++;
+                            const client = allClientsMap[key];
+                            const statusColor = client.active ? "green" : "red";
+                            const statusText = client.active ? "在线" : "离线";
+                            listDiv.innerHTML += `
+                                <div class="client-item" onclick="selectClient('${key}')">
+                                    <div><strong>${client.id}</strong><br><small style="color: gray;">IP: ${client.address[0]}</small></div>
+                                    <div style="text-align: right;"><span style="color: ${statusColor}; font-size: 12px;">● ${statusText}</span><br>
+                                    <button style="padding: 4px 8px; font-size: 12px; margin: 4px 0 0 0;">选中</button></div>
+                                </div>`;
+                        }
+                        if (count === 0) listDiv.innerHTML = '<p style="color: gray;">当前无记录的设备</p>';
+                        if (currentClient && allClientsMap[currentClient]) updateStatusPanel(currentClient);
+                    }
+                })
+                .catch(error => addLog(`[系统错误] 获取设备失败: ${error}`));
+        }
+
+        function selectClient(clientId) {
+            currentClient = clientId;
+            updateStatusPanel(clientId);
+            addLog(`>> 目标锁定: ${clientId}`);
+        }
+
+        function updateStatusPanel(clientId) {
+            const client = allClientsMap[clientId];
+            if (!client) return;
+            document.getElementById('status-id').innerText = client.id;
+            document.getElementById('status-ip').innerText = client.address[0];
+            const onlineBadge = document.getElementById('status-online');
+            if (client.active) {
+                onlineBadge.innerText = "● 在线"; onlineBadge.className = "status-badge badge-online";
+            } else {
+                onlineBadge.innerText = "○ 离线"; onlineBadge.className = "status-badge badge-offline";
+            }
+            const powerSpan = document.getElementById('status-power');
+            if (client.power !== undefined) {
+                powerSpan.innerText = `${client.power} %`;
+                powerSpan.style.color = client.power < 20 ? "#dc3545" : "#28a745";
+            } else {
+                powerSpan.innerText = "-- %"; powerSpan.style.color = "#666";
+            }
+        }
+
+        // 3. 增强的指令发送 (携带输入框参数)
+        function sendCommand(cmdType) {
+            if (!currentClient) {
+                alert("请先从左侧列表选择一台小车！");
+                return;
+            }
+
+            let payload = { client_id: currentClient, command_type: cmdType };
+
+            // 如果是依据二维码前进后退，提取输入框的数值
+            if (cmdType === 'forward_code' || cmdType === 'backward_code') {
+                const count = document.getElementById('qr-count').value;
+                if (!count || count <= 0 || count > 255) {
+                    alert("请输入有效的二维码数量 (1~255)！");
+                    return;
+                }
+                payload.count = parseInt(count);
+                addLog(`正在下发指令: [${cmdType}] 数量: ${count} 码位`);
+            } else {
+                addLog(`正在下发指令: [${cmdType}]`);
+            }
+
+            fetch('/api/send_command', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            })
+            .then(response => response.json())
+            .then(data => {
+                if (data.error) addLog(`[发送失败] ${data.error}`);
+                else addLog(`[发送成功] 车辆已响应`);
+            })
+            .catch(error => addLog(`[网络错误] ${error}`));
+        }
+
+        window.onload = fetchClients;
+    </script>
+</body>
+</html>

@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>AGV 调试控制台</title>
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; margin: 20px; background: #f4f7f6; }
+        .container { display: flex; gap: 20px; flex-wrap: wrap;}
+        .card { background: white; padding: 20px; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); flex: 1; min-width: 300px; }
+        h2 { margin-top: 0; color: #333; border-bottom: 2px solid #eee; padding-bottom: 10px; }
+        button { padding: 8px 12px; border: none; border-radius: 4px; cursor: pointer; background: #007bff; color: white; margin: 5px; transition: 0.2s;}
+        button:hover { background: #0056b3; }
+        button:disabled { background: #ccc; cursor: not-allowed; }
+        .btn-danger { background: #dc3545; }
+        .btn-danger:hover { background: #c82333; }
+
+        /* 列表样式 */
+        #client-list { margin-top: 15px; max-height: 200px; overflow-y: auto; }
+        .client-item { padding: 10px; border: 1px solid #ddd; margin-bottom: 8px; border-radius: 6px; display: flex; justify-content: space-between; align-items: center; background: #fafafa;}
+        .client-item:hover { background: #f0f8ff; border-color: #007bff; }
+
+        /* 状态面板样式 */
+        .status-panel { margin-top: 20px; background: #f8f9fa; padding: 15px; border-radius: 6px; border: 1px solid #e9ecef; }
+        .status-row { display: flex; justify-content: space-between; margin-bottom: 10px; font-size: 15px; }
+        .status-label { font-weight: bold; color: #555; }
+
+        /* 状态徽章 (在线/离线) */
+        .status-badge { padding: 4px 10px; border-radius: 12px; font-size: 0.85em; font-weight: bold; }
+        .badge-online { background-color: #d4edda; color: #155724; }
+        .badge-offline { background-color: #f8d7da; color: #721c24; }
+        .badge-unknown { background-color: #e2e3e5; color: #383d41; }
+
+        /* 日志框 */
+        .log-box { background: #2b2b2b; color: #4af626; padding: 10px; border-radius: 6px; height: 250px; overflow-y: auto; font-family: 'Courier New', Courier, monospace; font-size: 13px; }
+    </style>
+</head>
+<body>
+
+    <h1>AGV 在线调试控制台</h1>
+
+    <div class="container">
+        <!-- 左侧：设备列表与状态显示 -->
+        <div class="card" style="flex: 0.8;">
+            <h2>设备列表</h2>
+            <button onclick="fetchClients()">↻ 刷新设备列表</button>
+            <div id="client-list">
+                <p style="color: gray; font-size: 14px;">请点击刷新获取当前连接的小车...</p>
+            </div>
+
+            <!-- 新增：状态显示面板 -->
+            <div class="status-panel">
+                <h3 style="margin-top: 0; font-size: 16px; color: #007bff;">实时状态监控</h3>
+                <div class="status-row">
+                    <span class="status-label">当前选中设备:</span>
+                    <span id="status-id" style="color: #666;">未选择</span>
+                </div>
+                <div class="status-row">
+                    <span class="status-label">设备 IP:</span>
+                    <span id="status-ip" style="font-family: monospace;">--.---.---.---</span>
+                </div>
+                <div class="status-row">
+                    <span class="status-label">通信状态:</span>
+                    <span id="status-online" class="status-badge badge-unknown">未知</span>
+                </div>
+                <div class="status-row">
+                    <span class="status-label">电池电量:</span>
+                    <span id="status-power" style="font-weight: bold; color: #28a745;">-- %</span>
+                </div>
+                <div class="status-row">
+                    <span class="status-label">当前模式:</span>
+                    <span id="status-mode">--</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- 右侧：控制面板与日志 -->
+        <div class="card" style="flex: 1.2;">
+            <h2>运动控制</h2>
+            <div style="text-align: center; margin-bottom: 20px; background: #f8f9fa; padding: 15px; border-radius: 8px;">
+                <button onclick="sendCommand('forward')" style="padding: 15px 30px; font-size: 16px;">↑ 前进</button><br>
+                <button onclick="sendCommand('spin_left')" style="padding: 15px 20px;">↺ 左旋</button>
+                <button onclick="sendCommand('stop')" class="btn-danger" style="padding: 15px 30px; font-size: 16px; font-weight: bold;">■ 停止</button>
+                <button onclick="sendCommand('spin_right')" style="padding: 15px 20px;">↻ 右旋</button><br>
+                <button onclick="sendCommand('backward')" style="padding: 15px 30px; font-size: 16px;">↓ 后退</button>
+            </div>
+
+            <div style="text-align: center; margin-bottom: 15px;">
+                <button onclick="sendCommand('reset')" style="background: #ffc107; color: #333;">⟲ 系统复位</button>
+                <button onclick="sendCommand('dump')" style="background: #17a2b8;">⏏ 倾倒动作</button>
+            </div>
+
+            <h2>操作日志</h2>
+            <div id="sys-log" class="log-box"></div>
+        </div>
+    </div>
+
+    <script>
+        let currentClient = null;
+        let allClientsMap = {}; // 缓存所有设备的数据
+
+        function addLog(msg) {
+            const logBox = document.getElementById('sys-log');
+            const time = new Date().toLocaleTimeString();
+            logBox.innerHTML += `[${time}] ${msg}<br>`;
+            logBox.scrollTop = logBox.scrollHeight;
+        }
+
+        // 获取设备列表
+        function fetchClients() {
+            fetch('/api/get_clients')
+                .then(response => response.json())
+                .then(data => {
+                    const listDiv = document.getElementById('client-list');
+                    listDiv.innerHTML = '';
+
+                    if (data.get_clients) {
+                        allClientsMap = data.get_clients; // 更新全局缓存
+                        let count = 0;
+
+                        for (let key in allClientsMap) {
+                            count++;
+                            const client = allClientsMap[key];
+                            const statusColor = client.active ? "green" : "red";
+                            const statusText = client.active ? "在线" : "离线";
+
+                            listDiv.innerHTML += `
+                                <div class="client-item" onclick="selectClient('${key}')" style="cursor: pointer;">
+                                    <div>
+                                        <strong>${client.id}</strong><br>
+                                        <small style="color: gray;">IP: ${client.address[0]}</small>
+                                    </div>
+                                    <div style="text-align: right;">
+                                        <span style="color: ${statusColor}; font-size: 12px;">● ${statusText}</span><br>
+                                        <button style="padding: 4px 8px; font-size: 12px; margin: 4px 0 0 0;">选中控制</button>
+                                    </div>
+                                </div>
+                            `;
+                        }
+                        if (count === 0) listDiv.innerHTML = '<p style="color: gray;">当前无记录的设备</p>';
+
+                        // 如果当前已经选中了设备，刷新列表后自动更新下方的状态面板
+                        if (currentClient && allClientsMap[currentClient]) {
+                            updateStatusPanel(currentClient);
+                        }
+                    }
+                })
+                .catch(error => addLog(`[系统错误] 获取设备失败: ${error}`));
+        }
+
+        // 选中设备并在面板上更新状态
+        function selectClient(clientId) {
+            currentClient = clientId;
+            updateStatusPanel(clientId);
+            addLog(`>> 已切换控制目标: ${clientId}`);
+        }
+
+        // 更新状态面板的具体 UI
+        function updateStatusPanel(clientId) {
+            const client = allClientsMap[clientId];
+            if (!client) return;
+
+            // 1. 更新 ID 和 IP
+            document.getElementById('status-id').innerText = client.id;
+            document.getElementById('status-ip').innerText = client.address[0];
+
+            // 2. 更新在线状态
+            const onlineBadge = document.getElementById('status-online');
+            if (client.active) {
+                onlineBadge.innerText = "● 在线";
+                onlineBadge.className = "status-badge badge-online";
+            } else {
+                onlineBadge.innerText = "○ 离线";
+                onlineBadge.className = "status-badge badge-offline";
+            }
+
+            // 3. 更新电量 (如果有的话，没有则显示 --)
+            // 注：这里依赖后端的 JSON 中提供 power 字段
+            const powerSpan = document.getElementById('status-power');
+            if (client.power !== undefined) {
+                powerSpan.innerText = `${client.power} %`;
+                // 电量低时标红警告
+                if (client.power < 20) powerSpan.style.color = "#dc3545";
+                else powerSpan.style.color = "#28a745";
+            } else {
+                powerSpan.innerText = "-- %";
+                powerSpan.style.color = "#666";
+            }
+
+            // 4. 更新当前模式
+            // 注：结合 communication_protocol.py，模式如 7 可翻译为对应模式
+            const modeSpan = document.getElementById('status-mode');
+            if (client.mode !== undefined) {
+                // 这里可以根据实际的协议文档修改映射关系
+                if (client.mode === 7) modeSpan.innerText = "自动巡航 (Auto)";
+                else if (client.mode === 1) modeSpan.innerText = "手动控制 (Manual)";
+                else modeSpan.innerText = `模式 ${client.mode}`;
+            } else {
+                modeSpan.innerText = "--";
+            }
+        }
+
+        // 发送控制指令
+        function sendCommand(cmdType) {
+            if (!currentClient) {
+                alert("请先从左侧列表选择一台小车！");
+                return;
+            }
+            addLog(`正在下发指令: [${cmdType}] 到 ${currentClient}`);
+
+            fetch('/api/send_command', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ client_id: currentClient, command_type: cmdType })
+            })
+            .then(response => response.json())
+            .then(data => {
+                if (data.error) addLog(`[发送失败] ${data.error}`);
+                else addLog(`[发送成功] AGV已接收指令`);
+            })
+            .catch(error => addLog(`[网络错误] ${error}`));
+        }
+
+        // 页面加载后自动获取一次设备
+        window.onload = function() {
+            fetchClients();
+            // 可以开启定时器，每 3 秒自动刷新一次状态
+            // setInterval(fetchClients, 3000);
+        };
+    </script>
+</body>
+</html>
